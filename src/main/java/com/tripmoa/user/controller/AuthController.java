@@ -72,13 +72,8 @@ public class AuthController {
 
         } catch (RuntimeException e) {
             // 토큰 만료/위조 등 일반 인증 실패
-            ResponseCookie deleteCookie = ResponseCookie.from("refreshToken", "")
-                    .httpOnly(true)
-                    .secure(false)
-                    .path("/")
-                    .sameSite("Lax")
-                    .maxAge(0)
-                    .build();
+            // 발급할 때와 같은 secure/sameSite 설정으로 지워야 운영(HTTPS)에서도 쿠키가 삭제된다
+            ResponseCookie deleteCookie = cookieUtil.deleteRefreshCookie();
             response.addHeader("Set-Cookie", deleteCookie.toString());
 
             return ResponseEntity.ok(Map.of(
