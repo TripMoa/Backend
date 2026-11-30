@@ -1,6 +1,5 @@
 package com.tripmoa.security.oauth;
 
-import com.tripmoa.global.exception.BusinessException;
 import com.tripmoa.global.exception.ErrorCode;
 import com.tripmoa.user.entity.SocialAccount;
 import com.tripmoa.user.entity.User;
@@ -10,8 +9,11 @@ import com.tripmoa.user.repository.SocialAccountRepository;
 import com.tripmoa.user.repository.UserRepository;
 import com.tripmoa.user.repository.UserSanctionRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 
@@ -24,6 +26,7 @@ import java.util.Map;
  * OAuth2 서버(구글/카카오)에서 받은 사용자 정보를 우리 서비스 User 엔티티로 변환하는 클래스
  */
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CustomOAuth2UserService extends DefaultOAuth2UserService {
@@ -35,6 +38,21 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
     // 소셜 로그인 성공 시 자동 호출되는 메서드
     @Override
     public OAuth2User loadUser(OAuth2UserRequest userRequest) {
+        try {
+            return loadOrCreateUser(userRequest);
+        } catch (OAuth2AuthenticationException e) {
+            // 이미 인증 예외 -> 그대로 전달 (OAuth2FailureHandler 가 처리)
+            throw e;
+        } catch (RuntimeException e) {
+            // 그 외 예외(사용자 정보 파싱/저장 실패 등)는 필터 밖으로 나가면 에러 페이지(500)로 끝나므로
+            // 인증 예외로 바꿔 OAuth2FailureHandler 가 /login?error=true 로 돌려보내게 한다
+            log.error("소셜 로그인 사용자 처리 실패: registrationId={}",
+                    userRequest.getClientRegistration().getRegistrationId(), e);
+            throw new OAuth2AuthenticationException(new OAuth2Error("login_processing_failed"), e);
+        }
+    }
+
+    private OAuth2User loadOrCreateUser(OAuth2UserRequest userRequest) {
 
         // 기본 OAuth2 서비스로부터 사용자 정보 가져오기
         OAuth2User oAuth2User = super.loadUser(userRequest);
@@ -170,9 +188,10 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         String email = userInfo.getEmail();
 
         // 이메일은 사용자 식별 기준이므로 필수값
+        // (BusinessException 은 필터 밖으로 나가 500 이 되므로 인증 예외로 던져 로그인 화면으로 돌려보낸다)
         if (email == null || email.isBlank()) {
-            throw new BusinessException(
-                    ErrorCode.OAUTH_EMAIL_REQUIRED
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error("email_required", ErrorCode.OAUTH_EMAIL_REQUIRED.getMessage(), null)
             );
         }
     }
