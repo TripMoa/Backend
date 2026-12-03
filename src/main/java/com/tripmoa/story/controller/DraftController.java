@@ -19,7 +19,7 @@ public class DraftController {
 
     private final DraftService draftService;
 
-    // 내 임시저장 목록 (GET /api/drafts)
+    // 내 임시저장 목록
     @GetMapping
     public ResponseEntity<List<DraftResponse>> getDrafts(
             @AuthenticationPrincipal CustomUserDetails userDetails
@@ -28,7 +28,7 @@ public class DraftController {
         return ResponseEntity.ok(draftService.getDraftsByAuthor(userId));
     }
 
-    // 임시저장 상세 조회 (GET /api/drafts/{id})
+    // 임시저장 상세 조회
     @GetMapping("/{id}")
     public ResponseEntity<DraftResponse> getDraft(
             @PathVariable Long id,
@@ -38,10 +38,7 @@ public class DraftController {
         return ResponseEntity.ok(draftService.getDraft(id, userId));
     }
 
-    // 임시저장 생성 (POST /api/drafts)
-    // 프론트는 생성·수정 모두 같은 모양(images는 "a.jpg,b.jpg" 문자열)으로 보내므로
-    // 수정과 같은 DraftUpdateRequest로 받는다.
-    // (예전에는 StoryRequest(images가 List)로 받아서, 사진이 있으면 400 "올바른 JSON 형식이 아니에요"가 났음)
+    // 임시저장 생성
     @PostMapping
     public ResponseEntity<DraftResponse> createDraft(
             @RequestBody DraftUpdateRequest request,
@@ -52,7 +49,7 @@ public class DraftController {
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
-    // 임시저장 수정 (PATCH /api/drafts/{id})
+    // 임시저장 수정
     @PatchMapping("/{id}")
     public ResponseEntity<DraftResponse> updateDraft(
             @PathVariable Long id,
@@ -64,7 +61,7 @@ public class DraftController {
         return ResponseEntity.ok(updated);
     }
 
-    // 임시저장 삭제 (DELETE /api/drafts/{id})
+    // 임시저장 삭제
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteDraft(
             @PathVariable Long id,

@@ -34,6 +34,8 @@ import com.tripmoa.expense.entity.Expense;
 import com.tripmoa.expense.repository.ExpenseRepository;
 import com.tripmoa.trip.repository.TripMemberRepository;
 import com.tripmoa.story.dto.post.StoryExpenseSummary;
+import com.tripmoa.place.service.PlaceService;
+import com.tripmoa.trip.service.TripPermissionService;
 
 /* 여행기 서비스
  - 여행기 조회, 생성, 수정, 삭제 기능 처리 */
@@ -56,6 +58,9 @@ public class StoryService {
 
     private final ExpenseRepository expenseRepository;
     private final TripMemberRepository tripMemberRepository;
+
+    private final PlaceService placeService;
+    private final TripPermissionService tripPermissionService;
 
     // 전체 여행기 목록 조회
     public List<StoryResponse> getStorys(Long userId, String tag) {
@@ -127,7 +132,7 @@ public class StoryService {
         if (request.getTripId() != null) {
             trip = tripRepository.findById(request.getTripId()).orElse(null);
 
-            // 여행은 멤버 공동 소유 → 여행당 리뷰 1개 (다른 멤버가 이미 썼어도 막고, 그 리뷰를 같이 수정)
+            // 여행은 멤버 공동 소유 → 여행당 리뷰 1개 
             if (storyRepository.existsByTrip_IdAndType(request.getTripId(), StoryType.REVIEW)) {
                 throw new BusinessException(ErrorCode.REVIEW_ALREADY_EXISTS);
             }
@@ -166,7 +171,7 @@ public class StoryService {
             story.updateRoute(buildRouteSnapshot(trip.getId()));
         }
 
-        // 여행 후기 + 연결된 여행이 있으면 TRAVEL LOG 경비 요약 저장 (직접 입력값은 쓰지 않음)
+        // 여행 후기 + 연결된 여행이 있으면 TRAVEL LOG 경비 요약 저장 
         if (type == StoryType.REVIEW && trip != null) {
             applyExpenseSnapshot(story, trip.getId());
         }
@@ -190,12 +195,10 @@ public class StoryService {
         Story story = storyRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.STORY_NOT_FOUND));
 
-        // 작성자 본인 또는 (리뷰라면) 그 여행 멤버면 수정 가능
         if (!canManage(story, authorId)) {
             throw new BusinessException(ErrorCode.STORY_UPDATE_FORBIDDEN);
         }
 
-        // 후기 경비는 화면에서 입력받지 않으므로 기존 값을 그대로 둔다 (자유글은 예전처럼 요청값 사용)
         boolean isReview = story.getType() == StoryType.REVIEW;
 
         story.update(
@@ -215,8 +218,6 @@ public class StoryService {
         story.updateIsPublic(request.getIsPublic());
         story.updateShowExpense(request.getShowExpense());
 
-        // 후기 수정 시 TRAVEL LOG 경비를 다시 가져온다
-        // (직접 입력하던 예전 후기는 TRAVEL LOG 에 지출이 있을 때만 바꿔서, 기존 금액이 0으로 지워지지 않게 함)
         if (isReview && story.getTrip() != null) {
             Long tripId = story.getTrip().getId();
             if (story.getMemberCount() != null || expenseRepository.existsByTrip_Id(tripId)) {
@@ -224,7 +225,6 @@ public class StoryService {
             }
         }
 
-        // 기능 추가 전에 작성된 후기는 route가 비어 있음 → 수정 시 한 번 채워줌
         if (story.getRoute() == null && story.getType() == StoryType.REVIEW && story.getTrip() != null) {
             story.updateRoute(buildRouteSnapshot(story.getTrip().getId()));
         }
@@ -259,7 +259,6 @@ public class StoryService {
         User user = userRepository.findById(authorId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
-        // 내가 쓴 글 + 내가 멤버인 여행의 리뷰 (공동 소유라 같이 수정·삭제 가능)
         return storyRepository.findMyStoriesIncludingTripReviews(authorId).stream()
                 .map(story -> {
                     boolean isLiked = storyLikeRepository.existsByStory_IdAndUser_Id(story.getId(), authorId);
@@ -294,9 +293,27 @@ public class StoryService {
                 .collect(Collectors.toList());
     }
 
-    // 특정 여행의 리뷰 작성 여부 확인 (공동 소유 - 멤버 중 누가 썼든 있으면 true)
+    // 특정 여행의 리뷰 작성 여부 확인
     public boolean existsReviewByTripAndAuthor(Long tripId, Long authorId) {
         return storyRepository.existsByTrip_IdAndType(tripId, StoryType.REVIEW);
+    }
+
+    // 여행기 일정 따라하기 
+    @Transactional
+    public int copyItinerary(Long storyId, Long targetTripId, Long userId) {
+        Story story = storyRepository.findById(storyId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.STORY_NOT_FOUND));
+
+        if (story.getType() != StoryType.REVIEW || story.getTrip() == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        if (!Boolean.TRUE.equals(story.getIsPublic())) {
+            throw new BusinessException(ErrorCode.STORY_NOT_FOUND);
+        }
+
+        tripPermissionService.assertOwnerOrMember(targetTripId, userId);
+
+        return placeService.copyPlaces(story.getTrip().getId(), targetTripId);
     }
 
     // 수정·삭제 권한: 작성자 본인, 또는 여행에 연결된 리뷰라면 그 여행의 멤버
@@ -308,12 +325,11 @@ public class StoryService {
                 && tripMemberRepository.existsByTrip_IdAndUser_Id(story.getTrip().getId(), userId);
     }
 
-    // 후기 작성 페이지 미리보기용 - 저장하지 않고 동선 JSON만 반환
+    // 후기 작성 페이지 미리보기용 
     public String getRoutePreview(Long tripId) {
         return buildRouteSnapshot(tripId);
     }
 
-    // 후기 작성 페이지 미리보기용 - 저장하지 않고 경비 요약만 반환 (여행 멤버만 볼 수 있음, 아니면 null)
     public StoryExpenseSummary getExpensePreview(Long tripId, Long userId) {
         if (userId == null || !tripMemberRepository.existsByTrip_IdAndUser_Id(tripId, userId)) {
             return null;
@@ -329,8 +345,6 @@ public class StoryService {
     }
 
     // TRAVEL LOG 지출을 카테고리별로 합산
-    // - 혼자(멤버 1명 이하): 개인 + 공동 지출 전부
-    // - 여럿: 공동 지출만 (개인 지출은 남에게 보여줄 금액이 아니라서 제외)
     private StoryExpenseSummary buildExpenseSummary(Long tripId) {
         int memberCount = Math.max(1, tripMemberRepository.countByTrip_Id(tripId));
 
@@ -367,7 +381,7 @@ public class StoryService {
                 .build();
     }
 
-    // 여행 일정(Schedule / ScheduleItem)을 JSON 문자열로 복사
+    // 여행 일정
     private String buildRouteSnapshot(Long tripId) {
         List<Schedule> schedules = new ArrayList<>(scheduleRepository.findAllByTripId(tripId));
         schedules.sort(Comparator.comparingInt(Schedule::getDay));
