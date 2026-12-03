@@ -53,6 +53,24 @@ public class PlaceService {
                 .toList();
     }
 
+    // 다른 여행의 장소를 새 여행으로 복사 (여행기 일정 따라하기)
+    @Transactional
+    public int copyPlaces(Long fromTripId, Long toTripId) {
+        List<Place> copies = placeRepository.findAllByTripId(fromTripId).stream()
+                .map(p -> Place.builder()
+                        .tripId(toTripId)
+                        .name(p.getName())
+                        .category(p.getCategory())
+                        .lat(p.getLat())
+                        .lng(p.getLng())
+                        .address(p.getAddress())
+                        .description(p.getDescription())
+                        .build())
+                .toList();
+        placeRepository.saveAll(copies);
+        return copies.size();
+    }
+
     // 장소 카테고리 수정
     @Transactional
     public PlaceResponse update(Long placeId, Long userId, PlaceUpdateRequest request) {
