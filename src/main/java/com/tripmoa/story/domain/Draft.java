@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 import com.tripmoa.user.entity.User;
 
-/* 임시 저장(드래프트) 엔티티
+/* 임시 저장(드래프트)
  - 작성 중인 여행기 초안 데이터를 저장 */
 
 @Entity
@@ -15,7 +15,7 @@ import com.tripmoa.user.entity.User;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Draft {
 
-    // 드래프트 ID (PK)
+    // 드래프트 ID 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
