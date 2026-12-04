@@ -17,7 +17,7 @@ public class ImageController {
 
     private final ImageService imageService;
 
-    // 이미지 업로드 (POST /api/images)
+    // 이미지 업로드
     @PostMapping
     public List<String> uploadImages(
             @RequestPart("images") List<MultipartFile> images

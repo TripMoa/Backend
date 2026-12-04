@@ -175,6 +175,20 @@ public class StoryController {
         return ResponseEntity.ok().build();
     }
 
+    // 여행기 일정 따라하기 
+    @PostMapping("/{id}/copy-itinerary")
+    public ResponseEntity<Map<String, Integer>> copyItinerary(
+            @PathVariable Long id,
+            @RequestParam Long tripId,
+            @AuthenticationPrincipal CustomUserDetails userDetails
+    ) {
+        Long userId = userDetails.getUser().getId();
+        int copied = storyService.copyItinerary(id, tripId, userId);
+        Map<String, Integer> body = new HashMap<>();
+        body.put("copied", copied);
+        return ResponseEntity.ok(body);
+    }
+
     // 저장된 일정 목록 (SAVED ITINERARIES)
     @GetMapping("/followed")
     public ResponseEntity<List<StoryResponse>> getSavedItineraries(
